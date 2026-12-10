@@ -13,11 +13,33 @@ import {
   boolean,
   datetime,
   decimal,
-  json,
+  customType,
   index,
   primaryKey,
 } from "drizzle-orm/mysql-core";
 import { sql } from "drizzle-orm";
+
+/**
+ * JSON column that works on MySQL and on MariaDB (including XAMPP's 10.4).
+ * MariaDB stores JSON as text, so the driver can return a string: parse it here.
+ */
+const json = <T>(name: string) =>
+  customType<{ data: T; driverData: string }>({
+    dataType: () => "json",
+    toDriver: (value) => JSON.stringify(value),
+    fromDriver: (value) => {
+      let v: unknown = value;
+      // also repairs values that were accidentally stored double-encoded
+      for (let i = 0; i < 2 && typeof v === "string"; i++) {
+        try {
+          v = JSON.parse(v);
+        } catch {
+          break;
+        }
+      }
+      return v as T;
+    },
+  })(name);
 
 const createdAt = () =>
   datetime("created_at", { mode: "date" }).notNull().default(sql`CURRENT_TIMESTAMP`);
@@ -40,12 +62,12 @@ export const products = mysqlTable("products", {
   category: varchar("category", { length: 120 }).notNull().default(""),
   shortDescription: text("short_description").notNull(),
   description: mediumtext("description").notNull(),
-  highlights: json("highlights").$type<string[]>().notNull(),
+  highlights: json<string[]>("highlights").notNull(),
   ingredients: mediumtext("ingredients").notNull(),
-  specs: json("specs").$type<KeyValue[]>().notNull(),
-  howToUse: json("how_to_use").$type<StepItem[]>().notNull(),
+  specs: json<KeyValue[]>("specs").notNull(),
+  howToUse: json<StepItem[]>("how_to_use").notNull(),
   precautions: text("precautions").notNull(),
-  faqs: json("faqs").$type<FaqItem[]>().notNull(),
+  faqs: json<FaqItem[]>("faqs").notNull(),
   hsnCode: varchar("hsn_code", { length: 20 }).notNull().default(""),
   gstRate: decimal("gst_rate", { precision: 5, scale: 2 }).notNull().default("5.00"),
   seoTitle: varchar("seo_title", { length: 255 }).notNull().default(""),
@@ -105,7 +127,7 @@ export const customers = mysqlTable("customers", {
   id: int("id").autoincrement().primaryKey(),
   phone: varchar("phone", { length: 15 }).notNull().unique(),
   name: varchar("name", { length: 120 }).notNull().default(""),
-  lastAddress: json("last_address").$type<Address | null>(),
+  lastAddress: json<Address | null>("last_address"),
   whatsappOptIn: boolean("whatsapp_opt_in").notNull().default(true),
   ordersCount: int("orders_count").notNull().default(0),
   createdAt: createdAt(),
@@ -133,7 +155,7 @@ export const orders = mysqlTable(
     customerId: int("customer_id").notNull(),
     phone: varchar("phone", { length: 15 }).notNull(),
     name: varchar("name", { length: 120 }).notNull(),
-    address: json("address").$type<Address>().notNull(),
+    address: json<Address>("address").notNull(),
     state: varchar("state", { length: 60 }).notNull(),
     pincode: varchar("pincode", { length: 6 }).notNull(),
     paymentMethod: varchar("payment_method", { length: 10 }).$type<"cod" | "online">().notNull(),
@@ -161,7 +183,7 @@ export const orders = mysqlTable(
     callAttempts: int("call_attempts").notNull().default(0),
     customerNote: varchar("customer_note", { length: 500 }).notNull().default(""),
     internalNote: text("internal_note"),
-    source: json("source").$type<Record<string, string> | null>(),
+    source: json<Record<string, string> | null>("source"),
     confirmedAt: datetime("confirmed_at", { mode: "date" }),
     shippedAt: datetime("shipped_at", { mode: "date" }),
     deliveredAt: datetime("delivered_at", { mode: "date" }),
@@ -287,7 +309,7 @@ export const pages = mysqlTable("pages", {
 /** Key/value JSON settings: store info, home page content, FAQ, integrations. */
 export const settings = mysqlTable("settings", {
   key: varchar("key", { length: 60 }).primaryKey(),
-  value: json("value").notNull(),
+  value: json<unknown>("value").notNull(),
   updatedAt: updatedAt(),
 });
 
